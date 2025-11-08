@@ -28,7 +28,7 @@ class File:
     def __init__(self, fullname: str, module: Module, path: Path, funcs: list):
         self.fullname = fullname  # "project.app.view"
         self.module = module      # module parent
-        self.path = Path(path)
+        self.path = Path(path).with_suffix(".py")
         self.funcs = funcs        # funcs inside the file --> #TODO funcs class
 
     def __str__(self):
