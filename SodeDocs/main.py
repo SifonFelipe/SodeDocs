@@ -2,81 +2,104 @@ from pathlib import Path
 from pkgutil import walk_packages
 import importlib
 
-# files .py
-# directory = Path(f"{directory_to_analize}")
-# print(list(directory.glob('**/*.py')))
-
 class Module:
     """
-    Module represents folders inside the project
-    project/app/view.py
-            ^^^ this would be a module (also)
+    Represents a folder with files in it.
+    __init__.py must be inside the folder to be considered as module
     """
-
-    def __init__(self, parent, path, docstring):
-        self.parent = parent
-        self.path = path
-        self.docstring = docstring
+    def __init__(self, fullname: str, parent, path: Path, docstring: str):
+        self.fullname = fullname          # value given in walk_packages
+        self.parent = parent              # another parent
+        self.path = path                  # Path object
+        self.docstring = docstring or ""
 
     @property
     def name(self):
-        """
-        Gets Module name, parsing the last item in the path
-        """
-        dir_path = str(self.path)
-        dir_name = dir_path.rsplit('/', maxsplit=1)[-1]
-        return dir_name
+        return self.fullname.split('.')[-1]
 
     def __str__(self):
-        return f"Parent: {self.parent} - Path: {self.path} - Name: {self.name}"
-
+        parent_name = self.parent.name if self.parent else ""
+        return f"{parent_name}/{self.name}"
 
 class File:
     """
-    File represents a file in the project
-    project/app/view.py
-                ^^^^ this would be a File
+    Represents a file in the project.
     """
-
-    def __init__(self, module, path, funcs):
-        self.module = module
-        self.path = path
-        self.funcs = funcs
+    def __init__(self, fullname: str, module: Module, path: Path, funcs: list):
+        self.fullname = fullname  # "project.app.view"
+        self.module = module      # module parent
+        self.path = Path(path)
+        self.funcs = funcs        # funcs inside the file --> #TODO funcs class
 
     def __str__(self):
-        return f"Module: {self.module} - Path: {self.path} - Funcs: {self.funcs}"
+        return f"Module: {self.module.fullname if self.module else None} - Path: {self.path} - Funcs: {self.funcs}"
 
-
+# --- config ---
 directory_to_analize = "project"
 project_module = importlib.import_module(directory_to_analize)
+project_path = Path(directory_to_analize).resolve()
 
-modules = []
-files = []
+# mapping for fast lookup
+module_map = {}   # fullname -> Module
+files = []        # Files
 
-for pkg in walk_packages(project_module.__path__, project_module.__name__ + '.'):
-    parent = pkg.name.rsplit('.')[-2]
+# Root Module (project)
+root = Module(
+    fullname=project_module.__name__,
+    parent=None,
+    path=project_path,
+    docstring=project_module.__doc__ or ""
+)
+module_map[root.fullname] = root
 
-    if pkg.ispkg:
-        modules.append(
-            Module(
-                parent=parent,
-                path=pkg.name.replace('.', '/'),
-                docstring=""
-            )
-        )
+# recursive loop inside the project, only python files/modules
+for pkg in walk_packages(project_module.__path__, project_module.__name__ + "."):
+    print(pkg)
+    fullname = pkg.name  # project.app.view
+    parts = fullname.split('.')
+
+    # parent module
+    if len(parts) > 1:
+        parent_fullname = ".".join(parts[:-1])   # "project.app"
     else:
+        parent_fullname = None
+
+    # if pkg, create Module
+    if pkg.ispkg:
+        if fullname not in module_map:
+            # getting docstring
+            doc = ""
+            try:
+                m = importlib.import_module(fullname)
+                doc = getattr(m, "__doc__", "") or ""
+            except Exception:
+                doc = ""
+
+            parent = module_map.get(parent_fullname)
+            path = Path(*fullname.split('.'))  # project/app
+            module_map[fullname] = Module(
+                fullname=fullname,
+                parent=parent,
+                path=project_path.joinpath(*parts[1:]) if parts[0] == project_module.__name__ else Path(*parts),
+                docstring=doc
+            )
+    else:
+        parent = module_map.get(parent_fullname)
+        path = Path(*parts)   # project/app/views
         files.append(
             File(
+                fullname=fullname,
                 module=parent,
-                path=pkg.name.replace('.', '/'),
-                funcs=[]
+                path=project_path.joinpath(*parts[1:]) if parts[0] == project_module.__name__ else Path(*parts), funcs=[]
             )
         )
 
-print("\n\nFiles:\n")
-for file in files:
-    print(file)
 
-print("\n\nModules:\n")
-for module in modules:
-    print(module)
+# --- show results ---
+print("\nModules:")
+for k, mod in module_map.items():
+    print(f"{k} -> parent: {mod.parent.fullname if mod.parent else None} - path: {mod.path}")
+
+print("\nFiles:")
+for f in files:
+    print(f)
